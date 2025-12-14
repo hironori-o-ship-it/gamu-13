@@ -1,0 +1,1210 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Solitaire Battle AI</title>
+    <style>
+        :root {
+            --card-width: 50px;
+            --card-height: 75px;
+            --spacing: 5px;
+            --bg-color: #1e5232; /* 深い緑のフェルト色 */
+            --card-back-main: #b71c1c;
+            --card-back-sub: #d32f2f;
+        }
+
+        @media (min-width: 600px) {
+            :root {
+                --card-width: 90px;
+                --card-height: 135px;
+                --spacing: 15px;
+            }
+        }
+
+        body {
+            background-color: var(--bg-color);
+            background-image: radial-gradient(circle at center, rgba(255,255,255,0.1) 0%, transparent 70%);
+            color: white;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        /* --- UI Overlay --- */
+        #ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 100;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+
+        .top-bar {
+            background: linear-gradient(to bottom, rgba(0,0,0,0.8), rgba(0,0,0,0.4));
+            padding: 10px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            pointer-events: auto;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.5);
+        }
+
+        .player-info {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        
+        .player-name {
+            font-weight: bold;
+            color: #ffeb3b;
+            text-shadow: 1px 1px 2px rgba(0,0,0,0.8);
+            max-width: 100px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .opponent-status {
+            background: rgba(0, 0, 0, 0.6);
+            padding: 5px 10px;
+            border-radius: 4px;
+            width: 180px;
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+        
+        @media (min-width: 600px) {
+            .opponent-status { width: 250px; }
+            .player-name { max-width: 200px; }
+        }
+
+        .progress-bar {
+            width: 100%;
+            height: 8px;
+            background: #222;
+            border-radius: 4px;
+            overflow: hidden;
+            margin-top: 4px;
+            border: 1px solid #555;
+        }
+
+        .progress-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #ff5252, #ff1744);
+            width: 0%;
+            transition: width 0.5s linear;
+        }
+
+        .help-btn {
+            background: rgba(255,255,255,0.2);
+            border: 2px solid white;
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            color: white;
+            font-weight: bold;
+            font-size: 18px;
+            cursor: pointer;
+            margin-left: 10px;
+            padding: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.3);
+        }
+
+        /* --- Game Board --- */
+        #game-board {
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            height: 100vh;
+            box-sizing: border-box;
+            transition: transform 0.1s; /* For Earthquake */
+            
+            /* 修正1: 全体を少し下へシフト */
+            padding-top: 5vh; 
+        }
+        @media (min-width: 600px) {
+             #game-board {
+                padding-top: 10vh; 
+            }
+        }
+
+        .top-section {
+            display: flex;
+            gap: var(--spacing);
+            margin-bottom: 20px;
+            width: 100%;
+            justify-content: center;
+        }
+
+        .tableau-section {
+            display: flex;
+            gap: var(--spacing);
+            width: 100%;
+            justify-content: center;
+            height: 75%; 
+        }
+
+        .pile {
+            width: var(--card-width);
+            height: var(--card-height);
+            border: 2px solid rgba(255,255,255,0.15);
+            background-color: rgba(0,0,0,0.1);
+            border-radius: 8px;
+            position: relative;
+        }
+
+        /* --- Realistic Card Styles --- */
+        .card {
+            width: var(--card-width);
+            height: var(--card-height);
+            background: #fdfdfd; /* オフホワイト */
+            border-radius: 8px;
+            position: absolute;
+            top: 0;
+            left: 0;
+            box-shadow: 1px 1px 3px rgba(0,0,0,0.4);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-family: 'Times New Roman', serif;
+            cursor: pointer;
+            transition: transform 0.1s, box-shadow 0.1s, top 0.1s, left 0.1s; /* smooth escape */
+            overflow: hidden;
+            /* 紙の質感 */
+            background-image: linear-gradient(to bottom right, rgba(255,255,255,0.8), rgba(240,240,240,0.3));
+        }
+        
+        /* 選択時のエフェクト */
+        .selected {
+            transform: translateY(-12px) scale(1.05);
+            box-shadow: 0 10px 20px rgba(0,0,0,0.5), 0 0 0 2px #ffd700; /* ゴールド枠 */
+            z-index: 999;
+        }
+
+        /* PCでのホバー効果 */
+        @media (hover: hover) {
+            .card:hover {
+                filter: brightness(1.05);
+            }
+        }
+
+        /* スートの色 */
+        .card.red { color: #d32f2f; }
+        .card.black { color: #212121; }
+
+        /* 裏面のリアルなパターン */
+        .card-back {
+            background-color: var(--card-back-main);
+            background-image: 
+                repeating-linear-gradient(45deg, transparent, transparent 10px, rgba(255,255,255,0.1) 10px, rgba(255,255,255,0.1) 12px),
+                repeating-linear-gradient(-45deg, transparent, transparent 10px, rgba(255,255,255,0.1) 10px, rgba(255,255,255,0.1) 12px);
+            border: 3px solid white;
+            box-shadow: inset 0 0 10px rgba(0,0,0,0.2);
+        }
+        .card-back::after {
+            content: '';
+            position: absolute;
+            top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            width: 40%; height: 30%;
+            border: 2px solid rgba(255,255,255,0.3);
+            border-radius: 50%;
+        }
+
+        /* カード内部レイアウト */
+        .card-corner {
+            position: absolute;
+            line-height: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            font-weight: bold;
+        }
+        .top-left { top: 3px; left: 3px; }
+        .bottom-right { bottom: 3px; right: 3px; transform: rotate(180deg); }
+
+        .rank-text { font-size: 14px; letter-spacing: -1px; }
+        .suit-icon { font-size: 14px; margin-top: -2px; }
+
+        .center-content {
+            font-size: 28px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* 絵札（J,Q,K）用の装飾 */
+        .face-card-border {
+            position: absolute;
+            top: 15%; left: 15%;
+            right: 15%; bottom: 15%;
+            border: 1px solid currentColor;
+            opacity: 0.3;
+        }
+        .face-card-symbol {
+            font-size: 32px;
+            opacity: 0.8;
+        }
+        
+        @media (min-width: 600px) {
+            .rank-text { font-size: 20px; }
+            .suit-icon { font-size: 20px; }
+            .center-content { font-size: 50px; }
+            .face-card-symbol { font-size: 60px; }
+        }
+
+        /* --- Troll Animations --- */
+        /* すっぽ抜け回転 */
+        @keyframes troll-spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        .troll-spin {
+            animation: troll-spin 0.5s ease-in-out;
+            pointer-events: none !important; 
+        }
+
+        /* 地震 */
+        @keyframes earthquake {
+            0% { transform: translate(0, 0); }
+            20% { transform: translate(-5px, 5px); }
+            40% { transform: translate(-5px, -5px); }
+            60% { transform: translate(5px, 5px); }
+            80% { transform: translate(5px, -5px); }
+            100% { transform: translate(0, 0); }
+        }
+        .earthquake {
+            animation: earthquake 0.5s ease-in-out;
+        }
+        
+        /* 邪魔する手 */
+        .blocking-hand {
+            position: absolute;
+            top: -20px;
+            left: -10px;
+            font-size: 60px;
+            z-index: 2000;
+            pointer-events: none;
+            animation: hand-slap 0.3s ease-out forwards;
+            filter: drop-shadow(0 5px 5px rgba(0,0,0,0.5));
+        }
+        
+        @keyframes hand-slap {
+            0% { transform: scale(2) translateY(-50px); opacity: 0; }
+            50% { transform: scale(1) translateY(0); opacity: 1; }
+            100% { transform: scale(1) translateY(0); opacity: 1; }
+        }
+
+        /* --- Modal --- */
+        #modal-overlay {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.85);
+            backdrop-filter: blur(5px);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 2000;
+        }
+
+        .modal {
+            /* 修正2: モーダルの背景色をもう少し濃い緑に */
+            background: linear-gradient(to bottom, #aed581, #8bc34a);
+            color: #333;
+            padding: 30px;
+            border-radius: 15px;
+            text-align: center;
+            max-width: 90%;
+            width: 400px;
+            max-height: 80vh;
+            overflow-y: auto;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.5);
+        }
+
+        .input-group {
+            margin: 15px 0;
+            text-align: left;
+            width: 80%;
+            margin-left: auto;
+            margin-right: auto;
+        }
+        
+        .input-group label {
+            display: block;
+            margin-bottom: 5px;
+            color: #555;
+            font-size: 14px;
+            font-weight: bold;
+        }
+        
+        .input-group input[type="text"] {
+            width: 100%;
+            padding: 10px;
+            box-sizing: border-box;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            font-size: 16px;
+        }
+
+        .troll-option {
+            background: #f1f8e9; /* 薄い緑 */
+            padding: 10px;
+            border-radius: 8px;
+            margin: 15px 0;
+            border: 1px solid #c5e1a5;
+        }
+
+        button {
+            /* 修正3: ボタンの背景色を濃い深い緑に (変更なし、維持) */
+            background: linear-gradient(to bottom, #1b5e20, #004d40);
+            color: white;
+            border: none;
+            padding: 12px 25px;
+            border-radius: 25px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            margin: 8px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.2);
+            transition: transform 0.1s, box-shadow 0.1s;
+        }
+        button:active { transform: translateY(2px); box-shadow: none; }
+        button.secondary { background: linear-gradient(to bottom, #757575, #424242); }
+
+        .hidden { display: none !important; }
+        
+        /* Help Text Styling */
+        .help-section {
+            text-align: left;
+            margin-bottom: 15px;
+            font-size: 14px;
+            line-height: 1.6;
+        }
+        .help-section h3 {
+            margin: 10px 0 5px 0;
+            color: #2e7d32;
+            border-bottom: 2px solid #ddd;
+        }
+        .highlight {
+            font-weight: bold;
+            color: #d32f2f;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Start/End Game Modal -->
+    <div id="modal-overlay">
+        <!-- Start Modal -->
+        <div class="modal" id="start-modal">
+            <h1 style="color:#2e7d32; text-shadow:1px 1px 0 #ddd;">Solitaire Battle</h1>
+            <p style="color:#333;">対戦型ソリティアへようこそ</p>
+            
+            <div class="input-group">
+                <label for="player-name">プレイヤー名 (ネット名OK)</label>
+                <input type="text" id="player-name" placeholder="ゲストさん" maxlength="10">
+            </div>
+
+            <div style="margin: 20px 0;">
+                <label>AIの強さ (Level): <span id="level-display" style="font-weight:bold; color:#d32f2f;">7</span></label><br>
+                <input type="range" id="ai-level" min="1" max="10" value="7" style="width: 80%; accent-color: #2e7d32;">
+            </div>
+
+            <div class="troll-option">
+                <label style="color:#d32f2f; font-weight:bold; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:10px;">
+                    <input type="checkbox" id="troll-mode-check" style="width:20px; height:20px;">
+                    <span>いたずらモード (※激怒注意)</span>
+                </label>
+            </div>
+            
+            <div>
+                <button onclick="startGame('solo')">1人で練習</button>
+                <button onclick="startGame('network')">ネット対戦 (擬似)</button>
+            </div>
+            <div style="margin-top: 10px;">
+                <button class="secondary" onclick="showHelp()">遊び方・ルール</button>
+            </div>
+        </div>
+        
+        <!-- Result Modal -->
+        <div class="modal hidden" id="result-modal">
+            <h1 id="result-title" style="font-size: 3em; margin: 0.5em 0;">YOU WIN!</h1>
+            <p id="result-player-name" style="font-weight:bold; font-size:1.5em; color:#333;"></p>
+            <p id="result-msg" style="color:#666;"></p>
+            <button onclick="location.reload()">もう一度遊ぶ</button>
+        </div>
+        
+        <!-- Stuck Modal -->
+        <div class="modal hidden" id="stuck-modal">
+            <h2 style="color:#d32f2f; font-size: 2em; margin: 0.5em 0;">手詰まり判定</h2>
+            <p>これ以上、合法な手がありませんか？</p>
+            <p style="font-size: 0.9em; color:#777;">クロンダイクソリティアでは、配牌によっては解けないことがあります。リトライをおすすめします。</p>
+            <button onclick="location.reload()">新しいゲームを始める</button>
+            <button class="secondary" onclick="game.hideStuckModal()">続ける</button>
+        </div>
+
+        <!-- Help Modal -->
+        <div class="modal hidden" id="help-modal">
+            <h2 style="color:#2e7d32;">遊び方・ルール</h2>
+            <div class="help-section">
+                <h3>勝利条件</h3>
+                <p>画面右上の4つの枠（組札）に、全てのカードを<span class="highlight">「AからKの順」</span>に重ねて、対戦相手（AI）より早くクリアすれば勝ちです。</p>
+            </div>
+            <div class="help-section">
+                <h3>カードの動かし方</h3>
+                <p>1. 画面下（場札）のカードは、<span class="highlight">「色が交互（赤・黒）」</span>かつ<span class="highlight">「数字が1つ小さい」</span>カードを重ねられます。<br>
+                （例：ハートの7の下に、スペードの6を置けます）</p>
+                <p>2. 動かしたいカードをクリックして選択し、移動先をクリックすると移動します。</p>
+                <p>3. 場札の空いた列には<span class="highlight">「K（キング）」</span>のみ置けます。</p>
+            </div>
+            <div class="help-section">
+                <h3>⚠️ いたずらモード</h3>
+                <p>このモードをONにすると以下の現象が発生します：</p>
+                <ul style="padding-left: 20px;">
+                    <li>カードが手からすっぽ抜けて回転します。</li>
+                    <li>マウスからカードが逃げます。</li>
+                    <li>時々、地震が発生します。</li>
+                    <li><span class="highlight">邪魔な手</span>が出てきて、山札をめくらせてくれません。</li>
+                </ul>
+            </div>
+            <button onclick="closeHelp()">閉じる</button>
+        </div>
+    </div>
+
+    <!-- UI Overlay -->
+    <div id="ui-layer">
+        <div class="top-bar">
+            <div class="player-info">
+                <div id="player-name-display" class="player-name">Player</div>
+                <div style="font-family: monospace; font-size:1.2em;">Score: <span id="score">0</span></div>
+            </div>
+            
+            <div id="opponent-ui" class="opponent-status hidden">
+                <div style="display:flex; justify-content:space-between; font-size:0.9em; color:#ccc;">
+                    <span>Opponent (AI Lv.<span id="opp-level-disp">7</span>)</span>
+                    <span id="opp-pct">0%</span>
+                </div>
+                <div class="progress-bar">
+                    <div class="progress-fill" id="opp-progress"></div>
+                </div>
+            </div>
+
+            <div style="display:flex; align-items:center;">
+                <button class="help-btn" onclick="showHelp()">?</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Game Board -->
+    <div id="game-board">
+        <!-- Top Section -->
+        <div class="top-section">
+            <div class="pile" id="stock" onclick="game.onStockClick()"></div>
+            <div class="pile" id="waste" onclick="game.onWasteClick()"></div>
+            <div style="width: var(--spacing);"></div> <!-- Spacer -->
+            <div class="pile" id="foundation-0" onclick="game.onFoundationClick(0)"></div>
+            <div class="pile" id="foundation-1" onclick="game.onFoundationClick(1)"></div>
+            <div class="pile" id="foundation-2" onclick="game.onFoundationClick(2)"></div>
+            <div class="pile" id="foundation-3" onclick="game.onFoundationClick(3)"></div>
+        </div>
+        <!-- Tableau Section -->
+        <div class="tableau-section">
+            <div class="pile" id="tableau-0" onclick="game.onTableauClick(0)"></div>
+            <div class="pile" id="tableau-1" onclick="game.onTableauClick(1)"></div>
+            <div class="pile" id="tableau-2" onclick="game.onTableauClick(2)"></div>
+            <div class="pile" id="tableau-3" onclick="game.onTableauClick(3)"></div>
+            <div class="pile" id="tableau-4" onclick="game.onTableauClick(4)"></div>
+            <div class="pile" id="tableau-5" onclick="game.onTableauClick(5)"></div>
+            <div class="pile" id="tableau-6" onclick="game.onTableauClick(6)"></div>
+        </div>
+        <!-- Stuck button at bottom -->
+        <div id="stuck-container" style="position: absolute; bottom: 10px; pointer-events: auto;">
+             <button class="secondary" onclick="game.showStuckModal()" style="font-size:14px; padding: 8px 15px;">手詰まり？(新ゲーム)</button>
+        </div>
+    </div>
+
+<script>
+/**
+ * SOLITAIRE CORE ENGINE & AI
+ */
+
+const SUITS = ['♠', '♥', '♦', '♣'];
+const COLORS = ['black', 'red', 'red', 'black'];
+const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+
+class Card {
+    constructor(suit, rank, isFaceUp = false) {
+        this.suit = suit; // 0-3
+        this.rank = rank; // 1-13
+        this.isFaceUp = isFaceUp;
+        this.id = Math.random().toString(36).substr(2, 9);
+    }
+    getColor() { return COLORS[this.suit]; }
+    toString() {
+        if (!this.isFaceUp) return "🂠";
+        return `${SUITS[this.suit]}${RANKS[this.rank-1]}`;
+    }
+}
+
+class SolitaireEngine {
+    constructor(seed = null) {
+        this.stock = [];
+        this.waste = [];
+        this.foundations = [[], [], [], []];
+        this.tableau = [[], [], [], [], [], [], []];
+        this.score = 0;
+        this.initGame();
+    }
+
+    initGame() {
+        // Create Deck
+        let deck = [];
+        for (let s = 0; s < 4; s++) {
+            for (let r = 1; r <= 13; r++) {
+                deck.push(new Card(s, r));
+            }
+        }
+        // Shuffle
+        for (let i = deck.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [deck[i], deck[j]] = [deck[j], deck[i]];
+        }
+        // Deal
+        let cardIdx = 0;
+        for (let i = 0; i < 7; i++) {
+            for (let j = 0; j <= i; j++) {
+                let card = deck[cardIdx++];
+                if (j === i) card.isFaceUp = true;
+                this.tableau[i].push(card);
+            }
+        }
+        // Stock
+        while (cardIdx < 52) {
+            this.stock.push(deck[cardIdx++]);
+        }
+    }
+
+    canMoveToFoundation(card, foundationIdx) {
+        const pile = this.foundations[foundationIdx];
+        if (pile.length === 0) return card.rank === 1; 
+        const top = pile[pile.length - 1];
+        return top.suit === card.suit && top.rank === card.rank - 1;
+    }
+
+    canMoveToTableau(card, tableauIdx) {
+        const pile = this.tableau[tableauIdx];
+        if (pile.length === 0) return card.rank === 13; 
+        const top = pile[pile.length - 1];
+        return top.getColor() !== card.getColor() && top.rank === card.rank + 1;
+    }
+
+    isGameWon() {
+        return this.foundations.every(f => f.length === 13);
+    }
+    
+    getFoundationProgress() {
+        let total = 0;
+        this.foundations.forEach(f => total += f.length);
+        return total; 
+    }
+}
+
+/**
+ * AI LOGIC
+ */
+class SolitaireAI {
+    constructor(engine, level) {
+        this.engine = engine;
+        this.level = level;
+        this.moveDelay = Math.max(200, 2000 - (level * 200));
+    }
+
+    thinkAndAct() {
+        if (this.engine.isGameWon()) return true;
+        if (this.tryMoveToFoundation()) return true;
+        if (this.tryTableauToTableau(true)) return true;
+        if (this.tryWasteToTableau()) return true;
+        if (this.tryTableauToTableau(false)) return true;
+        if (this.tryDrawStock()) return true;
+        return false;
+    }
+
+    tryMoveToFoundation() {
+        if (this.engine.waste.length > 0) {
+            let card = this.engine.waste[this.engine.waste.length - 1];
+            for (let i = 0; i < 4; i++) {
+                if (this.engine.canMoveToFoundation(card, i)) {
+                    this.engine.foundations[i].push(this.engine.waste.pop());
+                    return true;
+                }
+            }
+        }
+        for (let t = 0; t < 7; t++) {
+            let pile = this.engine.tableau[t];
+            if (pile.length > 0) {
+                let card = pile[pile.length - 1];
+                for (let f = 0; f < 4; f++) {
+                    if (this.engine.canMoveToFoundation(card, f)) {
+                        this.engine.foundations[f].push(pile.pop());
+                        if (pile.length > 0) pile[pile.length-1].isFaceUp = true;
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    tryTableauToTableau(prioritizeRevealing) {
+        for (let from = 0; from < 7; from++) {
+            let fromPile = this.engine.tableau[from];
+            if (fromPile.length === 0) continue;
+            let faceUpIndex = -1;
+            for(let k=0; k<fromPile.length; k++) {
+                if(fromPile[k].isFaceUp) { faceUpIndex = k; break; }
+            }
+            if (faceUpIndex === -1) continue;
+            if (faceUpIndex === 0 && fromPile[0].rank === 13) continue;
+            if (prioritizeRevealing && faceUpIndex === 0) continue; 
+            let cardToMove = fromPile[faceUpIndex];
+            for (let to = 0; to < 7; to++) {
+                if (from === to) continue;
+                if (this.engine.canMoveToTableau(cardToMove, to)) {
+                    let movingStack = fromPile.splice(faceUpIndex);
+                    this.engine.tableau[to].push(...movingStack);
+                    if (fromPile.length > 0) fromPile[fromPile.length-1].isFaceUp = true;
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    tryWasteToTableau() {
+        if (this.engine.waste.length === 0) return false;
+        let card = this.engine.waste[this.engine.waste.length - 1];
+        for (let t = 0; t < 7; t++) {
+            if (this.engine.canMoveToTableau(card, t)) {
+                this.engine.tableau[t].push(this.engine.waste.pop());
+                return true;
+            }
+        }
+        return false;
+    }
+
+    tryDrawStock() {
+        if (this.engine.stock.length > 0) {
+            let card = this.engine.stock.pop();
+            card.isFaceUp = true;
+            this.engine.waste.push(card);
+            return true;
+        } else if (this.engine.waste.length > 0) {
+            // Force unlimited recycle (Relaxing the rule for better playability)
+            while(this.engine.waste.length > 0) {
+                let c = this.engine.waste.pop();
+                c.isFaceUp = false;
+                this.engine.stock.push(c);
+            }
+            return true;
+        }
+        return false;
+    }
+}
+
+/**
+ * VISUAL CONTROLLER
+ */
+class GameController {
+    constructor() {
+        this.engine = new SolitaireEngine();
+        this.selected = null; 
+        this.opponentEngine = new SolitaireEngine();
+        this.ai = null;
+        this.aiInterval = null;
+        this.isNetworkMode = false;
+        this.playerName = "Guest";
+        this.trollMode = false;
+        this.trollTimer = null;
+        this.stockBlocked = false; // Block flag
+
+        this.render();
+    }
+
+    start(mode, aiLevel, playerName, trollMode) {
+        this.isNetworkMode = (mode === 'network');
+        
+        // Player Name Fallback
+        this.playerName = playerName ? playerName.trim() || "ゲスト" : "ゲスト";
+
+        this.trollMode = trollMode;
+        
+        // Update UI Name
+        document.getElementById('player-name-display').innerText = this.playerName;
+
+        this.engine = new SolitaireEngine();
+        this.opponentEngine = new SolitaireEngine();
+        this.ai = new SolitaireAI(this.opponentEngine, aiLevel);
+        
+        // --- FIX: Ensure all modals are hidden and overlay is gone ---
+        document.getElementById('start-modal').classList.add('hidden');
+        document.getElementById('result-modal').classList.add('hidden');
+        document.getElementById('stuck-modal').classList.add('hidden');
+        document.getElementById('help-modal').classList.add('hidden');
+        document.getElementById('modal-overlay').classList.add('hidden');
+        // --- END FIX ---
+        
+        if (this.isNetworkMode) {
+            document.getElementById('opponent-ui').classList.remove('hidden');
+            document.getElementById('opp-level-disp').innerText = aiLevel;
+            this.startAI();
+        } else {
+            document.getElementById('opponent-ui').classList.add('hidden');
+        }
+        
+        if (this.trollTimer) clearInterval(this.trollTimer);
+        if (this.trollMode) {
+            this.startTrollEvents();
+        }
+
+        this.render();
+    }
+
+    startAI() {
+        if (this.aiInterval) clearInterval(this.aiInterval);
+        this.aiInterval = setInterval(() => {
+            const moved = this.ai.thinkAndAct();
+            this.updateOpponentUI();
+            if (this.opponentEngine.isGameWon()) {
+                this.endGame(false); 
+            }
+        }, this.ai.moveDelay);
+    }
+    
+    startTrollEvents() {
+        // Random Earthquake
+        this.trollTimer = setInterval(() => {
+            if (Math.random() < 0.2) { // 20% chance every 5 sec
+                const board = document.getElementById('game-board');
+                board.classList.add('earthquake');
+                setTimeout(() => board.classList.remove('earthquake'), 500);
+            }
+        }, 5000);
+    }
+
+    updateOpponentUI() {
+        const progress = this.opponentEngine.getFoundationProgress();
+        const pct = (progress / 52) * 100;
+        document.getElementById('opp-progress').style.width = pct + '%';
+        document.getElementById('opp-pct').innerText = Math.round(pct) + '%';
+    }
+
+    endGame(playerWon) {
+        clearInterval(this.aiInterval);
+        clearInterval(this.trollTimer);
+        
+        const modal = document.getElementById('result-modal');
+        const title = document.getElementById('result-title');
+        const msg = document.getElementById('result-msg');
+        const pName = document.getElementById('result-player-name');
+        
+        modal.classList.remove('hidden');
+        document.getElementById('modal-overlay').classList.remove('hidden');
+        
+        if (playerWon) {
+            title.innerText = "YOU WIN!";
+            title.style.color = "#4caf50";
+            pName.innerText = `Winner: ${this.playerName}`;
+            msg.innerText = this.isNetworkMode ? "対戦相手より早くクリアしました！" : "おめでとうございます！";
+        } else {
+            title.innerText = "YOU LOSE...";
+            title.style.color = "#f44336";
+            pName.innerText = "";
+            msg.innerText = "対戦相手が先にクリアしました。";
+        }
+    }
+    
+    // --- Stuck Modal Logic ---
+    showStuckModal() {
+        document.getElementById('stuck-modal').classList.remove('hidden');
+        document.getElementById('modal-overlay').classList.remove('hidden');
+    }
+
+    hideStuckModal() {
+        document.getElementById('stuck-modal').classList.add('hidden');
+        document.getElementById('modal-overlay').classList.add('hidden');
+    }
+
+    // --- Interaction ---
+
+    handleSelection(type, index, cardIdx = -1) {
+        // TROLL: Randomly fail click and shake (30% failure rate)
+        if (this.trollMode && Math.random() < 0.3) { 
+            this.selected = null;
+            this.render(); // Clear selection
+            
+            // Shake the board slightly to indicate failure
+            const board = document.getElementById('game-board');
+            board.style.transform = `translate(${Math.random()*10-5}px, ${Math.random()*10-5}px)`;
+            setTimeout(() => board.style.transform = 'none', 100);
+            return;
+        }
+
+        if (this.selected && this.selected.type === type && this.selected.index === index && this.selected.cardIdx === cardIdx) {
+            this.selected = null;
+            this.render();
+            return;
+        }
+        if (this.selected) {
+            const success = this.attemptMove(this.selected, { type, index });
+            if (success) {
+                this.selected = null;
+                this.checkWin();
+            } else {
+                if (this.isValidSource(type, index, cardIdx)) {
+                    this.selected = { type, index, cardIdx };
+                } else {
+                    this.selected = null;
+                }
+            }
+        } else {
+            if (this.isValidSource(type, index, cardIdx)) {
+                this.selected = { type, index, cardIdx };
+            }
+        }
+        this.render();
+    }
+
+    isValidSource(type, idx, cardIdx) {
+        if (type === 'waste') return this.engine.waste.length > 0;
+        if (type === 'tableau') {
+            const pile = this.engine.tableau[idx];
+            if (pile.length === 0) return false;
+            return pile[cardIdx].isFaceUp;
+        }
+        return false;
+    }
+
+    attemptMove(from, to) {
+        let card;
+        if (from.type === 'waste') {
+            card = this.engine.waste[this.engine.waste.length - 1];
+        } else if (from.type === 'tableau') {
+            card = this.engine.tableau[from.index][from.cardIdx];
+        }
+
+        if (to.type === 'foundation') {
+            if (from.type === 'tableau' && from.cardIdx !== this.engine.tableau[from.index].length - 1) return false; 
+            if (this.engine.canMoveToFoundation(card, to.index)) {
+                if (from.type === 'waste') this.engine.foundations[to.index].push(this.engine.waste.pop());
+                else {
+                    this.engine.foundations[to.index].push(this.engine.tableau[from.index].pop());
+                    this.revealTableauTop(from.index);
+                }
+                return true;
+            }
+        } else if (to.type === 'tableau') {
+            if (this.engine.canMoveToTableau(card, to.index)) {
+                if (from.type === 'waste') {
+                    this.engine.tableau[to.index].push(this.engine.waste.pop());
+                } else {
+                    const pile = this.engine.tableau[from.index];
+                    const moving = pile.splice(from.cardIdx);
+                    this.engine.tableau[to.index].push(...moving);
+                    this.revealTableauTop(from.index);
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+
+    revealTableauTop(idx) {
+        const pile = this.engine.tableau[idx];
+        if (pile.length > 0) pile[pile.length - 1].isFaceUp = true;
+    }
+
+    checkWin() {
+        this.engine.score += 10;
+        document.getElementById('score').innerText = this.engine.score;
+        if (this.engine.isGameWon()) {
+            this.endGame(true);
+        }
+    }
+
+    // --- Click Handlers ---
+
+    onStockClick() {
+        // TROLL: Stock Blocking Hand
+        if (this.trollMode && !this.stockBlocked && Math.random() < 0.4) { // 40% chance
+            this.stockBlocked = true;
+            const stockEl = document.getElementById('stock');
+            
+            // Show hand visual
+            const hand = document.createElement('div');
+            hand.className = 'blocking-hand';
+            hand.innerHTML = '✋'; 
+            stockEl.appendChild(hand);
+
+            // Unblock after delay
+            setTimeout(() => {
+                if (stockEl.contains(hand)) stockEl.removeChild(hand);
+                this.stockBlocked = false;
+            }, 1500);
+            
+            return; // Block the action
+        }
+        
+        if (this.stockBlocked) return; // Prevent clicking while blocked
+
+        // Existing troll check (waste empty or ignore)
+        if (this.trollMode && Math.random() < 0.2) {
+             return;
+        }
+
+        if (this.engine.stock.length > 0) {
+            let card = this.engine.stock.pop();
+            card.isFaceUp = true;
+            this.engine.waste.push(card);
+        } else {
+            // FIX: Unlimited Recycle Logic is handled in SolitaireEngine.tryDrawStock()
+            // This button click specifically triggers the recycle.
+            if (this.engine.waste.length > 0) {
+                while(this.engine.waste.length > 0) {
+                    let c = this.engine.waste.pop();
+                    c.isFaceUp = false;
+                    this.engine.stock.push(c);
+                }
+            }
+        }
+        this.selected = null;
+        this.render();
+    }
+
+    onWasteClick() { this.handleSelection('waste', 0); }
+    onFoundationClick(idx) { if (this.selected) this.handleSelection('foundation', idx); }
+    onTableauClick(idx) {
+        if (this.engine.tableau[idx].length === 0 && this.selected) {
+            this.handleSelection('tableau', idx);
+        }
+    }
+
+    // --- Rendering ---
+
+    createCardElement(card, type, pileIdx, cardIdx) {
+        const el = document.createElement('div');
+        el.className = 'card ' + (card.isFaceUp ? (card.suit % 2 === 1 ? 'red' : 'black') : 'card-back');
+        
+        // TROLL: Slippery cards on hover
+        if (this.trollMode) {
+            el.onmouseenter = () => {
+                if (Math.random() < 0.4) { // 40% chance to slip
+                    const x = (Math.random() * 20) - 10;
+                    const y = (Math.random() * 20) - 10;
+                    el.style.transform = `translate(${x}px, ${y}px)`;
+                }
+            };
+            el.onmouseleave = () => {
+                // Reset transform if not selected, but wait a bit to annoy
+                setTimeout(() => {
+                    if (!el.classList.contains('selected')) el.style.transform = 'none';
+                }, 500);
+            }
+        }
+
+        if (card.isFaceUp) {
+            const isFace = card.rank > 10;
+            const rankStr = RANKS[card.rank-1];
+            let centerHTML = '';
+            if (isFace) {
+                centerHTML = `<div class="face-card-border"></div><div class="face-card-symbol">${SUITS[card.suit]}</div>`;
+            } else {
+                centerHTML = `<div style="font-size: 2em;">${SUITS[card.suit]}</div>`;
+            }
+
+            el.innerHTML = `
+                <div class="card-corner top-left">
+                    <span class="rank-text">${rankStr}</span>
+                    <span class="suit-icon">${SUITS[card.suit]}</span>
+                </div>
+                
+                <div class="center-content">
+                    ${centerHTML}
+                </div>
+
+                <div class="card-corner bottom-right">
+                    <span class="rank-text">${rankStr}</span>
+                    <span class="suit-icon">${SUITS[card.suit]}</span>
+                </div>
+            `;
+        }
+        
+        if (this.selected && this.selected.type === type && this.selected.index === pileIdx && this.selected.cardIdx === cardIdx) {
+            el.classList.add('selected');
+        }
+        el.onclick = (e) => {
+            e.stopPropagation();
+            
+            // TROLL: Fumble animation
+            if (this.trollMode && Math.random() < 0.2) {
+                 el.classList.add('troll-spin');
+                 setTimeout(() => el.classList.remove('troll-spin'), 500);
+                 // Don't process selection, ensure selected state is cleared if it was selected
+                 game.selected = null; 
+                 game.render();
+                 return;
+            }
+            
+            this.handleSelection(type, pileIdx, cardIdx);
+        };
+        return el;
+    }
+
+    render() {
+        const stockEl = document.getElementById('stock');
+        // Keep blocking hand if it exists (don't clear it)
+        const blockingHand = stockEl.querySelector('.blocking-hand');
+        stockEl.innerHTML = '';
+        if(blockingHand) stockEl.appendChild(blockingHand);
+
+        if (this.engine.stock.length > 0) {
+            const c = document.createElement('div');
+            c.className = 'card card-back';
+            stockEl.appendChild(c);
+            if(blockingHand) stockEl.appendChild(blockingHand); // Re-append on top
+        } else {
+            stockEl.innerHTML = '<span style="opacity:0.3; font-size:24px; color:white;">↺</span>';
+            if(blockingHand) stockEl.appendChild(blockingHand);
+        }
+
+        const wasteEl = document.getElementById('waste');
+        wasteEl.innerHTML = '';
+        if (this.engine.waste.length > 0) {
+            const card = this.engine.waste[this.engine.waste.length - 1];
+            wasteEl.appendChild(this.createCardElement(card, 'waste', 0, 0));
+        }
+
+        for (let i = 0; i < 4; i++) {
+            const fEl = document.getElementById(`foundation-${i}`);
+            fEl.innerHTML = '';
+            const pile = this.engine.foundations[i];
+            if (pile.length > 0) {
+                const card = pile[pile.length - 1];
+                fEl.appendChild(this.createCardElement(card, 'foundation', i, 0)); 
+            } else {
+                fEl.innerHTML = `<span style="opacity:0.1; font-size:40px; color:white;">${SUITS[i]}</span>`;
+            }
+        }
+
+        for (let i = 0; i < 7; i++) {
+            const tEl = document.getElementById(`tableau-${i}`);
+            tEl.innerHTML = '';
+            const pile = this.engine.tableau[i];
+            
+            const offsetOpen = (window.innerWidth < 600) ? 20 : 28;
+            const offsetClosed = (window.innerWidth < 600) ? 10 : 12;
+
+            pile.forEach((card, cIdx) => {
+                const el = this.createCardElement(card, 'tableau', i, cIdx);
+                
+                let currentOffset = 0;
+                // Calculate position based on the number of face-down and face-up cards above it
+                for(let k = 0; k < cIdx; k++) {
+                    if (pile[k].isFaceUp) {
+                        currentOffset += offsetOpen;
+                    } else {
+                        currentOffset += offsetClosed;
+                    }
+                }
+
+                el.style.top = currentOffset + 'px'; 
+                tEl.appendChild(el);
+            });
+
+            // Calculate height for the container to prevent clipping and give space
+            const finalCardHeight = (window.innerWidth < 600) ? 75 : 105;
+            let currentOffset = 0;
+            pile.forEach((card, cIdx) => {
+                 if (card.isFaceUp) {
+                    currentOffset += offsetOpen;
+                } else {
+                    currentOffset += offsetClosed;
+                }
+            });
+            const h = currentOffset + finalCardHeight + 20; // Add card height and some padding
+            
+            tEl.style.height = h + 'px';
+        }
+    }
+}
+
+// Help Modal Logic
+function showHelp() {
+    document.getElementById('help-modal').classList.remove('hidden');
+    document.getElementById('start-modal').classList.add('hidden'); 
+    document.getElementById('modal-overlay').classList.remove('hidden');
+}
+
+function closeHelp() {
+    document.getElementById('help-modal').classList.add('hidden');
+    // Simplified logic to ensure either start modal reappears or overlay closes
+    if (document.getElementById('start-modal').classList.contains('hidden') === false) {
+        document.getElementById('modal-overlay').classList.add('hidden');
+    } else if (game.engine.score === 0 && game.engine.stock.length === 0) { 
+        // If we are at the very start (before calling startGame), ensure the overlay closes
+        document.getElementById('modal-overlay').classList.add('hidden');
+    } else {
+        // Game is running, just close the help modal
+        document.getElementById('modal-overlay').classList.add('hidden');
+    }
+}
+
+const game = new GameController();
+
+// Init Load Name
+window.onload = function() {
+    const savedName = localStorage.getItem('solitaire_player_name');
+    if (savedName) {
+        document.getElementById('player-name').value = savedName;
+    }
+    // FIX: Show start modal on load
+    document.getElementById('modal-overlay').classList.remove('hidden');
+    document.getElementById('start-modal').classList.remove('hidden');
+};
+
+function startGame(mode) {
+    const level = document.getElementById('ai-level').value;
+    const nameInput = document.getElementById('player-name').value.trim();
+    const trollMode = document.getElementById('troll-mode-check').checked;
+    
+    // Player Name Fallback
+    const playerName = nameInput || "ゲスト";
+    
+    // Save Name
+    localStorage.setItem('solitaire_player_name', playerName);
+    
+    game.start(mode, parseInt(level), playerName, trollMode);
+}
+
+// Range input listener
+document.getElementById('ai-level').addEventListener('input', (e) => {
+    document.getElementById('level-display').innerText = e.target.value;
+});
+
+</script>
+</body>
+</html>
